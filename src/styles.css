@@ -146,6 +146,106 @@ code {
   color: #fff;
 }
 
+/* Session Bar */
+.session-bar {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 0.55rem 0.85rem;
+  margin-bottom: 0.75rem;
+}
+
+.session-connected {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  border-left: 4px solid var(--primary);
+}
+
+.session-forms {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.session-inline-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.code-input {
+  width: 6.2rem;
+  text-transform: uppercase;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+}
+
+.session-info {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.session-meta {
+  display: block;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.session-code {
+  background: #e9f5e9;
+  color: var(--primary-dark);
+  padding: 0.08rem 0.35rem;
+  border-radius: 3px;
+  font-size: 0.82rem;
+  letter-spacing: 0.05em;
+}
+
+.session-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.conn-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--muted);
+  flex-shrink: 0;
+}
+
+.conn-live {
+  background: var(--ok);
+}
+
+.conn-polling {
+  background: var(--accent);
+}
+
+.conn-reconnecting {
+  background: var(--danger);
+}
+
+.session-toast {
+  width: 100%;
+  font-size: 0.84rem;
+  color: var(--ok);
+}
+
+.session-error {
+  width: 100%;
+  margin-top: 0.35rem;
+  font-size: 0.84rem;
+  color: var(--danger);
+}
+
 /* Cards */
 .card {
   background: var(--surface);

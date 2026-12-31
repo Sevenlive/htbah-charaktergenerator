@@ -12,6 +12,7 @@ export function GmMode({
   characters,
   settings,
   combat,
+  isOnlineSession,
   onUpdateSettings,
   onUpdateCharacter,
   onAddCharacter,
@@ -27,6 +28,7 @@ export function GmMode({
   const [customDiceCount, setCustomDiceCount] = useState(3);
   const [customDiceBonus, setCustomDiceBonus] = useState(0);
   const [customIsCrit, setCustomIsCrit] = useState(false);
+  const [secretRoll, setSecretRoll] = useState(false);
   const [hpInputs, setHpInputs] = useState({});
   const importRef = useRef(null);
 
@@ -210,9 +212,10 @@ export function GmMode({
     const roll = rollDie(sides);
     onLogRoll({
       kind: 'free',
+      isSecret: secretRoll,
       outcome: sides === 100 && roll === 1 ? 'crit_success' : sides === 100 && roll === 100 ? 'crit_fail' : 'neutral',
       rollDisplay: `${roll}`,
-      title: `Freier Wurf: 1W${sides}`,
+      title: `${secretRoll ? '[Verdeckt] ' : ''}Freier Wurf: 1W${sides}`,
       subtitle: 'Spielleiter-Würfel',
     });
   }
@@ -222,9 +225,10 @@ export function GmMode({
     const bonusText = bonus ? ` + ${bonus}` : '';
     onLogRoll({
       kind: 'free',
+      isSecret: secretRoll,
       outcome: isCrit ? 'crit_success' : 'neutral',
       rollDisplay: `${res.total}`,
-      title: `${name} (${diceCount}W10${bonusText}${isCrit ? ' ×2 Krit' : ''})`,
+      title: `${secretRoll ? '[Verdeckt] ' : ''}${name} (${diceCount}W10${bonusText}${isCrit ? ' ×2 Krit' : ''})`,
       subtitle: `Würfel: [${res.rolls.join(', ')}]${isCrit ? ` → ${res.baseTotal} × 2 = ${res.total}` : ''}`,
     });
   }
@@ -515,6 +519,16 @@ export function GmMode({
       <section class="gm-two-col">
         <div class="card">
           <h3>Schnell-Würfler (Regelwerk S. 8)</h3>
+          {isOnlineSession && (
+            <label class="inline-check" style={{ marginTop: '0.35rem' }}>
+              <input
+                type="checkbox"
+                checked={secretRoll}
+                onChange={(e) => setSecretRoll(e.currentTarget.checked)}
+              />
+              <span>Verdeckt würfeln (nur Spielleiter sieht Ergebnis)</span>
+            </label>
+          )}
           <div class="dice-buttons">
             {DICE_TYPES.map((d) => (
               <button

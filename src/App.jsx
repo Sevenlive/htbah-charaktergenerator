@@ -1,8 +1,21 @@
-import { useState, useEffect } from 'preact/hooks';
+import { useState, useEffect, useRef } from 'preact/hooks';
 import { createEmptyCharacter, generateId } from './data/rules.js';
 import { calculateCharacterStats, evaluateCheck, rollDie } from './utils/calculations.js';
 import { decodeCharacterFromHash, loadAppState, saveAppState } from './utils/storage.js';
+import {
+  createSession,
+  deleteCharacterRemote,
+  fetchSession,
+  loadSavedSessionAuth,
+  postRollRemote,
+  readSessionFromUrl,
+  saveCharacterRemote,
+  saveSessionAuth,
+  subscribeSessionEvents,
+  updateSessionRemote,
+} from './utils/api.js';
 import { DicePanel } from './components/DicePanel.jsx';
+import { SessionBar } from './components/SessionBar.jsx';
 import { PlayerMode } from './components/PlayerMode.jsx';
 import { GmMode } from './components/GmMode.jsx';
 
@@ -25,26 +38,234 @@ export function App() {
     return initial;
   });
 
+  const [session, setSession] = useState(null); // { code, name, role, gmToken }
+  const [connectionStatus, setConnectionStatus] = useState('offline');
+  const [sessionBusy, setSessionBusy] = useState(false);
+  const [sessionError, setSessionError] = useState('');
   const [latestRoll, setLatestRoll] = useState(null);
 
-  // Hash nach erfolgreichem Import bereinigen, damit ein Reload nicht dupliziert
+  const saveTimersRef = useRef({});
+  const metaTimerRef = useRef(null);
+
+  // Hash nach Charakter-Import bereinigen
   useEffect(() => {
     if (window.location.hash && window.location.hash.startsWith('#char=')) {
       try {
         window.history.replaceState(null, '', window.location.pathname + window.location.search);
       } catch (e) {
-        // Fallback ignorieren
+        // ignorieren
       }
     }
   }, []);
 
-  // Zustand persistent speichern
+  // Beim Start prüfen, ob ein Einladungslink (?session=...) oder eine gespeicherte Session vorliegt
   useEffect(() => {
-    saveAppState(state);
-  }, [state]);
+    const urlAuth = readSessionFromUrl();
+    const savedAuth = loadSavedSessionAuth();
+    const target = urlAuth || savedAuth;
+    if (!target) return;
+
+    joinSessionInternal(target.code, target.gmToken || '');
+  }, []);
+
+  // SSE / Polling abonnieren, solange eine Session aktiv ist
+  useEffect(() => {
+    if (!session) {
+      setConnectionStatus('offline');
+      return undefined;
+    }
+
+    return subscribeSessionEvents(session.code, session.gmToken, {
+      onStatus: (status) => setConnectionStatus(status),
+      onSessionUpdated: (meta) => {
+        setSession((prev) => (prev ? { ...prev, name: meta.name } : prev));
+        setState((prev) => ({
+          ...prev,
+          settings: meta.settings || prev.settings,
+          combat: meta.combat || prev.combat,
+        }));
+      },
+      onCharacterUpdated: (char) => {
+        setState((prev) => {
+          const exists = prev.characters.some((c) => c.id === char.id);
+          const characters = exists
+            ? prev.characters.map((c) => (c.id === char.id ? char : c))
+            : [...prev.characters, char];
+          return {
+            ...prev,
+            characters,
+            activeCharacterId: prev.activeCharacterId || char.id,
+          };
+        });
+      },
+      onCharacterDeleted: ({ id }) => {
+        setState((prev) => {
+          const remaining = prev.characters.filter((c) => c.id !== id);
+          if (remaining.length === 0) {
+            const fallback = createEmptyCharacter(prev.settings.defaultSkillPoints);
+            return {
+              ...prev,
+              characters: [fallback],
+              activeCharacterId: fallback.id,
+            };
+          }
+          return {
+            ...prev,
+            characters: remaining,
+            activeCharacterId:
+              prev.activeCharacterId === id ? remaining[0].id : prev.activeCharacterId,
+          };
+        });
+      },
+      onRollAdded: (roll) => {
+        setLatestRoll(roll);
+        setState((prev) => {
+          if (prev.rollLog.some((r) => r.id === roll.id)) return prev;
+          return { ...prev, rollLog: [roll, ...prev.rollLog].slice(0, 30) };
+        });
+      },
+      onFullSync: (snap) => applySnapshot(snap, session.gmToken),
+    });
+  }, [session?.code, session?.gmToken]);
+
+  // Zustand nur im Lokal-Modus automatisch in localStorage speichern
+  useEffect(() => {
+    if (!session) {
+      saveAppState(state);
+    }
+  }, [state, session]);
+
+  function applySnapshot(snap, gmToken = '') {
+    const isGm = snap.role === 'gm';
+    const nextSession = {
+      code: snap.code,
+      name: snap.name,
+      role: snap.role,
+      gmToken: isGm ? gmToken : '',
+    };
+    setSession(nextSession);
+    saveSessionAuth({ code: snap.code, gmToken: isGm ? gmToken : '' });
+
+    setState((prev) => {
+      let chars = Array.isArray(snap.characters) ? snap.characters : [];
+      let activeId = prev.activeCharacterId;
+      if (chars.length === 0) {
+        const starter = createEmptyCharacter(snap.settings?.defaultSkillPoints || 400);
+        chars = [starter];
+        activeId = starter.id;
+      } else if (!chars.some((c) => c.id === activeId)) {
+        activeId = chars[0].id;
+      }
+      return {
+        ...prev,
+        mode: isGm ? prev.mode : 'player',
+        characters: chars,
+        activeCharacterId: activeId,
+        settings: snap.settings || prev.settings,
+        combat: snap.combat || prev.combat,
+        rollLog: Array.isArray(snap.rolls) ? snap.rolls : [],
+      };
+    });
+  }
+
+  async function joinSessionInternal(code, gmToken = '') {
+    setSessionBusy(true);
+    setSessionError('');
+    try {
+      const snap = await fetchSession(code, gmToken);
+      applySnapshot(snap, gmToken);
+      if (snap.role === 'gm') {
+        setState((prev) => ({ ...prev, mode: 'gm' }));
+      }
+    } catch (e) {
+      setSessionError(`Session „${code}“ konnte nicht geladen werden: ${e.message}`);
+      saveSessionAuth(null);
+    } finally {
+      setSessionBusy(false);
+    }
+  }
+
+  async function handleCreateSession(name) {
+    setSessionBusy(true);
+    setSessionError('');
+    try {
+      const created = await createSession(name, state.settings);
+      // Bestehende lokale Charaktere mit Namen direkt in die neue Session übernehmen
+      const toSeed = state.characters.filter((c) => (c.name || '').trim().length > 0);
+      for (const char of toSeed) {
+        await saveCharacterRemote(created.code, char, created.gmToken);
+      }
+      const snap = await fetchSession(created.code, created.gmToken);
+      applySnapshot(snap, created.gmToken);
+      setState((prev) => ({ ...prev, mode: 'gm' }));
+      try {
+        window.history.replaceState(
+          null,
+          '',
+          `${window.location.pathname}?session=${created.code}&gm=${encodeURIComponent(created.gmToken)}`
+        );
+      } catch (_) {
+        // ignorieren
+      }
+    } catch (e) {
+      setSessionError(`Session konnte nicht erstellt werden: ${e.message}`);
+    } finally {
+      setSessionBusy(false);
+    }
+  }
+
+  async function handleJoinSession(code) {
+    await joinSessionInternal(code, '');
+    try {
+      window.history.replaceState(null, '', `${window.location.pathname}?session=${code.toUpperCase()}`);
+    } catch (_) {
+      // ignorieren
+    }
+  }
+
+  function handleLeaveSession() {
+    Object.values(saveTimersRef.current).forEach((t) => clearTimeout(t));
+    saveTimersRef.current = {};
+    if (metaTimerRef.current) clearTimeout(metaTimerRef.current);
+
+    setSession(null);
+    setSessionError('');
+    setConnectionStatus('offline');
+    saveSessionAuth(null);
+    setState(loadAppState());
+    try {
+      window.history.replaceState(null, '', window.location.pathname);
+    } catch (_) {
+      // ignorieren
+    }
+  }
+
+  function queueCharacterSync(char) {
+    if (!session) return;
+    if (saveTimersRef.current[char.id]) {
+      clearTimeout(saveTimersRef.current[char.id]);
+    }
+    saveTimersRef.current[char.id] = setTimeout(() => {
+      saveCharacterRemote(session.code, char, session.gmToken).catch((e) => {
+        setSessionError(`Speichern fehlgeschlagen: ${e.message}`);
+      });
+    }, 350);
+  }
+
+  function queueSessionMetaSync(patch) {
+    if (!session || session.role !== 'gm') return;
+    if (metaTimerRef.current) clearTimeout(metaTimerRef.current);
+    metaTimerRef.current = setTimeout(() => {
+      updateSessionRemote(session.code, session.gmToken, patch).catch((e) => {
+        setSessionError(`Session-Update fehlgeschlagen: ${e.message}`);
+      });
+    }, 200);
+  }
 
   const activeCharacter =
-    state.characters.find((c) => c.id === state.activeCharacterId) || state.characters[0];
+    state.characters.find((c) => c.id === state.activeCharacterId) ||
+    state.characters[0] ||
+    createEmptyCharacter(state.settings.defaultSkillPoints);
 
   function logRoll(entry) {
     const now = new Date();
@@ -56,6 +277,10 @@ export function App() {
       ...prev,
       rollLog: [record, ...prev.rollLog].slice(0, 30),
     }));
+
+    if (session) {
+      postRollRemote(session.code, record, session.gmToken).catch(() => {});
+    }
   }
 
   function handleRerollWithGbp(prevRoll) {
@@ -64,7 +289,6 @@ export function App() {
     const stats = calculateCharacterStats(char);
     if (stats.categories[prevRoll.catId].gbpLeft <= 0) return;
 
-    // 1 Geistesblitzpunkt verbrauchen
     const nextUsed = (Number(char.gbpUsed?.[prevRoll.catId]) || 0) + 1;
     const updatedChar = {
       ...char,
@@ -73,7 +297,6 @@ export function App() {
     };
     updateCharacter(updatedChar);
 
-    // Nachwürfeln
     const roll = rollDie(100);
     const result = evaluateCheck(roll, prevRoll.target);
     const remainingAfter = stats.categories[prevRoll.catId].gbpLeft - 1;
@@ -95,6 +318,7 @@ export function App() {
       ...prev,
       characters: prev.characters.map((c) => (c.id === updated.id ? updated : c)),
     }));
+    queueCharacterSync(updated);
   }
 
   function addCharacter(char) {
@@ -103,6 +327,11 @@ export function App() {
       characters: [...prev.characters, char],
       activeCharacterId: char.id,
     }));
+    if (session) {
+      saveCharacterRemote(session.code, char, session.gmToken).catch((e) => {
+        setSessionError(`Charakter konnte nicht gespeichert werden: ${e.message}`);
+      });
+    }
   }
 
   function deleteCharacter(id) {
@@ -120,7 +349,22 @@ export function App() {
         },
       };
     });
+    if (session) {
+      deleteCharacterRemote(session.code, id, session.gmToken).catch(() => {});
+    }
   }
+
+  function updateSettings(settings) {
+    setState((prev) => ({ ...prev, settings }));
+    queueSessionMetaSync({ settings });
+  }
+
+  function updateCombat(combat) {
+    setState((prev) => ({ ...prev, combat }));
+    queueSessionMetaSync({ combat });
+  }
+
+  const canSwitchToGm = !session || session.role === 'gm';
 
   return (
     <div class="app-shell">
@@ -143,15 +387,27 @@ export function App() {
           >
             Spieler
           </button>
-          <button
-            type="button"
-            class={`mode-btn ${state.mode === 'gm' ? 'active' : ''}`}
-            onClick={() => setState((prev) => ({ ...prev, mode: 'gm' }))}
-          >
-            Spielleiter
-          </button>
+          {canSwitchToGm && (
+            <button
+              type="button"
+              class={`mode-btn ${state.mode === 'gm' ? 'active' : ''}`}
+              onClick={() => setState((prev) => ({ ...prev, mode: 'gm' }))}
+            >
+              Spielleiter
+            </button>
+          )}
         </nav>
       </header>
+
+      <SessionBar
+        session={session}
+        connectionStatus={connectionStatus}
+        onCreateSession={handleCreateSession}
+        onJoinSession={handleJoinSession}
+        onLeaveSession={handleLeaveSession}
+        busy={sessionBusy}
+        error={sessionError}
+      />
 
       <main class="app-main">
         <DicePanel
@@ -161,7 +417,7 @@ export function App() {
           onClear={() => setLatestRoll(null)}
         />
 
-        {state.mode === 'player' ? (
+        {state.mode === 'player' || !canSwitchToGm ? (
           <PlayerMode
             characters={state.characters}
             activeCharacter={activeCharacter}
@@ -177,13 +433,14 @@ export function App() {
             characters={state.characters}
             settings={state.settings}
             combat={state.combat}
-            onUpdateSettings={(settings) => setState((prev) => ({ ...prev, settings }))}
+            isOnlineSession={Boolean(session)}
+            onUpdateSettings={updateSettings}
             onUpdateCharacter={updateCharacter}
             onAddCharacter={addCharacter}
             onOpenInPlayerMode={(id) =>
               setState((prev) => ({ ...prev, activeCharacterId: id, mode: 'player' }))
             }
-            onUpdateCombat={(combat) => setState((prev) => ({ ...prev, combat }))}
+            onUpdateCombat={updateCombat}
             onLogRoll={logRoll}
           />
         )}
@@ -191,8 +448,12 @@ export function App() {
 
       <footer class="app-footer no-print">
         <p>
-          Alle Daten bleiben lokal im Browser (<code>localStorage</code>) — offline-tauglich &amp;
-          ohne Tracking. Regeltexte &amp; Beispiele aus dem{' '}
+          {session ? (
+            <>Verbunden mit Session <code>{session.code}</code> (SQLite-Datenbank &amp; Echtzeit-Sync). </>
+          ) : (
+            <>Lokal-Modus (<code>localStorage</code>) — oder oben eine Online-Session erstellen. </>
+          )}
+          Regeltexte &amp; Beispiele aus dem{' '}
           <a href="https://howtobeahero.de" target="_blank" rel="noopener noreferrer">
             How-to-be-a-Hero-Wiki
           </a>{' '}

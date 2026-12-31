@@ -37,11 +37,27 @@ Ein leichtgewichtiger, offline-fähiger Charaktergenerator und Tisch-Assistent f
 
 ## Entwicklung & Build
 
+Die App besitzt eine **Client-Server-Architektur mit SQLite-Datenbank** (`node:sqlite` + `node:http`, ohne zusätzliche Backend-Dependencies) und **Echtzeit-Synchronisation** (Server-Sent Events mit automatischem Polling-Fallback für sehr alte Browser).
+
+### Session- & Einladungs-Flow
+1. Der Spielleiter klickt auf **„Session erstellen (Spielleiter)“** → die Runde wird in `data/htbah.db` angelegt.
+2. Der Spielleiter kopiert den **Spieler-Einladungslink** (`/?session=CODE`) und schickt ihn an seine Gruppe.
+3. Den **GM-Link** (`/?session=CODE&gm=TOKEN`) behält der Spielleiter für sich, um Einstellungen, Kampf-Tracker und verdeckte Würfe zu steuern.
+4. Alle Änderungen an Charakteren, HP, GBP, Initiative und Würfen werden live synchronisiert und in SQLite gespeichert.
+
+### Befehle
+
 ```bash
 npm install
-npm run dev      # Lokaler Entwicklungsserver
-npm test         # Unit-Tests der Regelwerk-Berechnung
+npm test         # Unit-Tests (Regelwerk-Logik & SQLite-Datenbank)
 npm run build    # Produktions-Build (Target: ES2015) nach dist/
+npm start        # Startet Backend-API + gebaute App auf http://localhost:3001
+```
+
+Für parallele Frontend-Entwicklung:
+```bash
+npm run server   # Terminal 1: API & SQLite auf :3001
+npm run dev      # Terminal 2: Vite Dev-Server auf :5173 (mit /api Proxy)
 ```
 
 ## Lizenz & Quellen
