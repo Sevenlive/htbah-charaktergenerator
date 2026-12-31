@@ -16,6 +16,7 @@ import {
 } from './utils/api.js';
 import { DicePanel } from './components/DicePanel.jsx';
 import { SessionBar } from './components/SessionBar.jsx';
+import { WelcomeScreen } from './components/WelcomeScreen.jsx';
 import { PlayerMode } from './components/PlayerMode.jsx';
 import { GmMode } from './components/GmMode.jsx';
 
@@ -43,6 +44,12 @@ export function App() {
   const [sessionBusy, setSessionBusy] = useState(false);
   const [sessionError, setSessionError] = useState('');
   const [latestRoll, setLatestRoll] = useState(null);
+  const [onboardingDone, setOnboardingDone] = useState(() => {
+    const urlAuth = readSessionFromUrl();
+    const savedAuth = loadSavedSessionAuth();
+    const fromHash = window.location.hash && window.location.hash.startsWith('#char=');
+    return Boolean(urlAuth || savedAuth || fromHash);
+  });
 
   const saveTimersRef = useRef({});
   const metaTimerRef = useRef(null);
@@ -174,12 +181,14 @@ export function App() {
     try {
       const snap = await fetchSession(code, gmToken);
       applySnapshot(snap, gmToken);
+      setOnboardingDone(true);
       if (snap.role === 'gm') {
         setState((prev) => ({ ...prev, mode: 'gm' }));
       }
     } catch (e) {
       setSessionError(`Session „${code}“ konnte nicht geladen werden: ${e.message}`);
       saveSessionAuth(null);
+      setOnboardingDone(false);
     } finally {
       setSessionBusy(false);
     }
@@ -197,6 +206,7 @@ export function App() {
       }
       const snap = await fetchSession(created.code, created.gmToken);
       applySnapshot(snap, created.gmToken);
+      setOnboardingDone(true);
       setState((prev) => ({ ...prev, mode: 'gm' }));
       try {
         window.history.replaceState(
@@ -232,9 +242,29 @@ export function App() {
     setSessionError('');
     setConnectionStatus('offline');
     saveSessionAuth(null);
+    setOnboardingDone(false);
     setState(loadAppState());
     try {
       window.history.replaceState(null, '', window.location.pathname);
+    } catch (_) {
+      // ignorieren
+    }
+  }
+
+  function handleStartLocal(mode) {
+    setSessionError('');
+    setState((prev) => ({ ...prev, mode }));
+    setOnboardingDone(true);
+  }
+
+  async function handleOpenGmSession(code, gmToken) {
+    await joinSessionInternal(code, gmToken);
+    try {
+      window.history.replaceState(
+        null,
+        '',
+        `${window.location.pathname}?session=${code.toUpperCase()}&gm=${encodeURIComponent(gmToken)}`
+      );
     } catch (_) {
       // ignorieren
     }
@@ -366,6 +396,31 @@ export function App() {
 
   const canSwitchToGm = !session || session.role === 'gm';
 
+  if (!onboardingDone && !session) {
+    return (
+      <div class="app-shell">
+        <WelcomeScreen
+          busy={sessionBusy}
+          error={sessionError}
+          onStartLocalPlayer={() => handleStartLocal('player')}
+          onStartLocalGm={() => handleStartLocal('gm')}
+          onJoinSession={handleJoinSession}
+          onCreateSession={handleCreateSession}
+          onOpenGmSession={handleOpenGmSession}
+        />
+        <footer class="app-footer no-print">
+          <p>
+            Regeltexte &amp; Beispiele aus dem{' '}
+            <a href="https://howtobeahero.de" target="_blank" rel="noopener noreferrer">
+              How-to-be-a-Hero-Wiki
+            </a>{' '}
+            unter <strong>CC BY-NC-SA 4.0</strong> (How to be a Hero e. V.).
+          </p>
+        </footer>
+      </div>
+    );
+  }
+
   return (
     <div class="app-shell">
       <header class="app-header no-print">
@@ -394,6 +449,16 @@ export function App() {
               onClick={() => setState((prev) => ({ ...prev, mode: 'gm' }))}
             >
               Spielleiter
+            </button>
+          )}
+          {!session && (
+            <button
+              type="button"
+              class="mode-btn"
+              title="Zurück zur Startauswahl"
+              onClick={() => setOnboardingDone(false)}
+            >
+              Start
             </button>
           )}
         </nav>

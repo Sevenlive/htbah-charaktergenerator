@@ -146,6 +146,130 @@ code {
   color: #fff;
 }
 
+/* Welcome Screen / Einstieg */
+.welcome-wrap {
+  max-width: 720px;
+  margin: 2rem auto 1rem auto;
+}
+
+.welcome-card {
+  border-top: 4px solid var(--primary);
+  padding: 1.4rem;
+}
+
+.welcome-brand {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+  margin-bottom: 1.25rem;
+  padding-bottom: 0.85rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.welcome-back {
+  margin-bottom: 0.65rem;
+  padding-left: 0;
+}
+
+.welcome-step h2 {
+  font-size: 1.2rem;
+  margin-bottom: 0.2rem;
+}
+
+.role-grid,
+.choice-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.85rem;
+  margin-top: 1rem;
+}
+
+.role-choice {
+  text-align: left;
+  background: var(--surface);
+  border: 2px solid var(--border);
+  border-radius: var(--radius);
+  padding: 1.1rem;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  color: var(--text);
+  font: inherit;
+}
+
+.role-choice strong {
+  font-size: 1.1rem;
+  color: var(--primary-dark);
+}
+
+.role-choice span {
+  font-size: 0.88rem;
+  color: var(--muted);
+}
+
+.role-choice:hover {
+  border-color: var(--primary);
+  background: #f3faf3;
+}
+
+.role-choice-gm:hover {
+  border-color: var(--accent);
+  background: #fffbeb;
+}
+
+.role-choice-gm strong {
+  color: #b45309;
+}
+
+.choice-box {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 0.9rem;
+  background: #fafbfa;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.choice-box h3 {
+  margin: 0;
+}
+
+.choice-box p {
+  margin: 0;
+}
+
+.choice-form-row {
+  display: flex;
+  gap: 0.4rem;
+  margin-top: auto;
+}
+
+.choice-form-row input[type="text"] {
+  flex: 1;
+  min-width: 0;
+}
+
+.choice-form-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  margin-top: auto;
+}
+
+.welcome-footer-link {
+  margin-top: 0.85rem;
+  text-align: right;
+}
+
+@media (max-width: 640px) {
+  .role-grid,
+  .choice-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* Session Bar */
 .session-bar {
   background: var(--surface);
